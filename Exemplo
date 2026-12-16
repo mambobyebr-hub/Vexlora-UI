@@ -1,0 +1,123 @@
+--// Full usage example for Vexlora UI (Luau, loadstring environment)
+--// Shows how to load the library, apply its settings to the game,
+--// react to changes, reload with a key, and unload everything.
+
+local Players = game:GetService("Players")
+local Lighting = game:GetService("Lighting")
+local SoundService = game:GetService("SoundService")
+local UserInputService = game:GetService("UserInputService")
+
+local player = Players.LocalPlayer
+
+--// ==================== 1. CONFIGURATION ====================
+-- Replace with the "raw" URL where you hosted vexlora_ui_luau.lua.
+local SOURCE_URL = "PASTE_THE_RAW_URL_OF_vexlora_ui_luau.lua_HERE"
+
+-- Key that reloads the interface (useful during development).
+local RELOAD_KEY = Enum.KeyCode.F1
+
+--// ==================== 2. VOLUME CHANNEL ====================
+-- A SoundGroup controls the volume of every sound assigned to it.
+-- To use it: sound.SoundGroup = VolumeGroup
+local VolumeGroup = Instance.new("SoundGroup")
+VolumeGroup.Name = "VexloraVolume"
+VolumeGroup.Parent = SoundService
+
+--// ==================== 3. APPLY SETTINGS TO THE GAME ====================
+local lastSettings = {}
+
+local function applySettings(settings)
+	-- Quick mode: turn off global shadows to gain performance.
+	Lighting.GlobalShadows = not settings.quickMode
+
+	-- Volume: apply to the SoundGroup.
+	VolumeGroup.Volume = settings.volume
+
+	-- Sensitivity: store it where your camera or aim script can read it.
+	-- Example: camera.Sensitivity = settings.sensitivity * 2
+	_G.VexloraSensitivity = settings.sensitivity
+end
+
+local function copySettings(settings)
+	local copy = {}
+	for key, value in pairs(settings) do
+		copy[key] = value
+	end
+	return copy
+end
+
+--// ==================== 4. LOAD THE LIBRARY ====================
+local Vexlora
+
+local function loadLibrary()
+	local ok, lib = pcall(function()
+		return loadstring(game:HttpGet(SOURCE_URL))()
+	end)
+	if not ok then
+		warn("[Example] Failed to load the library: " .. tostring(lib))
+		return nil
+	end
+	return lib
+end
+
+Vexlora = loadLibrary()
+if Vexlora then
+	applySettings(Vexlora.Settings)
+	lastSettings = copySettings(Vexlora.Settings)
+end
+
+--// ==================== 5. REACT TO CHANGES ====================
+-- The library has no settings events, so we check every 0.25 seconds.
+task.spawn(function()
+	while true do
+		task.wait(0.25)
+		if Vexlora and Vexlora.Running then
+			local changed = false
+			for key, value in pairs(Vexlora.Settings) do
+				if lastSettings[key] ~= value then
+					changed = true
+					break
+				end
+			end
+			if changed then
+				applySettings(Vexlora.Settings)
+				lastSettings = copySettings(Vexlora.Settings)
+				print("[Example] Settings applied")
+			end
+		end
+	end
+end)
+
+--// ==================== 6. RELOAD WITH A KEY ====================
+UserInputService.InputBegan:Connect(function(input, gameProcessed)
+	if gameProcessed then
+		return
+	end
+	if input.KeyCode == RELOAD_KEY then
+		if Vexlora then
+			Vexlora.Destroy()
+		end
+		Vexlora = loadLibrary()
+		if Vexlora then
+			applySettings(Vexlora.Settings)
+			lastSettings = copySettings(Vexlora.Settings)
+		end
+	end
+end)
+
+--// ==================== 7. UNLOAD ====================
+-- Call this when you want to remove everything, for example when leaving the game.
+local function unload()
+	if Vexlora then
+		Vexlora.Destroy()
+		Vexlora = nil
+	end
+	VolumeGroup:Destroy()
+end
+
+-- Example: remove everything when the local player leaves.
+Players.PlayerRemoving:Connect(function(leaving)
+	if leaving == player then
+		unload()
+	end
+end)
